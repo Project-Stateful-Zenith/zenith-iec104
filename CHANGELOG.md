@@ -15,7 +15,8 @@ follow [Semantic Versioning](https://semver.org/).
   at once, `DEFAULT_MAX_UPLOADS` (4) unless set. A file ready at another
   address beyond it is answered with a deactivate file whose error code is
   "requested memory space not available"; the uploads running continue, and
-  a new offer at the address of a running upload still replaces it (#94).
+  a new offer at the address of a running upload still replaces it. Uploads
+  left unfinished when the logical link goes are dropped with it (#94).
 
 ### Fixed
 

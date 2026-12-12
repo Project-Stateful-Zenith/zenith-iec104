@@ -2244,6 +2244,36 @@ async fn clause_7_4_11_an_upload_beyond_max_uploads_is_refused() {
     );
 }
 
+/// 104 cl.10.2: the uploads a controlling station left unfinished go with its
+/// logical link, so they take none of the `max_uploads` of the next one.
+#[tokio::test(start_paused = true)]
+async fn uploads_left_when_the_link_goes_free_their_places() {
+    use iec104::asdu::Nof;
+    use iec104::ft::receive::Progress;
+    let mut config = config();
+    config.accept_uploads = true;
+    config.max_uploads = 1;
+    let (server, mut side, mut master) = started(config).await;
+    let mut abandoned = uploader_at(40000, vec![5; 10]);
+    master.send(&abandoned.announce().unwrap());
+    master.next().await;
+    master.close().await;
+    settle().await;
+
+    let (near, peer) = Peer::pipe();
+    server.attach(near).await.unwrap();
+    let mut master = Master::start(peer, true).await;
+    let mut later = uploader_at(40001, vec![1, 2, 3]);
+    assert_eq!(
+        upload(&mut master, &mut later, false).await,
+        Progress::Complete(())
+    );
+    assert_eq!(
+        side.received.try_recv().unwrap(),
+        (40001, Nof { value: 7 }, vec![1, 2, 3])
+    );
+}
+
 /// A new offer at the address of a running upload replaces it rather than
 /// taking another of the `max_uploads`.
 #[tokio::test(start_paused = true)]

@@ -402,14 +402,16 @@ impl<A: Application> Task<A> {
     /// answers, confirmations, terminations and selects are owed to nobody,
     /// so the next one gets none of them and cannot execute a select it did
     /// not make (TS 60870-5-604 5.4.13.10 starts it with a fresh general
-    /// interrogation). The events stay for it. While another member is
-    /// connected the link lives on, and everything carries over (cl.10.6).
+    /// interrogation). Its unfinished uploads go with it. The events stay for
+    /// it. While another member is connected the link lives on, and
+    /// everything carries over (cl.10.6).
     fn link_gone(&mut self) {
         self.queue.drop_requested();
         self.gi.reset();
         self.ci.reset();
         // An execute still being operated keeps its object until it ends.
         self.ct.drop_selects();
+        self.receivers.running.clear();
         self.link = self.link.wrapping_add(1);
     }
 

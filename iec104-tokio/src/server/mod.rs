@@ -405,8 +405,9 @@ pub struct ServerConfig {
     /// file whose error code is `<1>`, requested memory space not available
     /// (5-101 cl.7.2.6.30); the uploads running continue. Each holds at most
     /// the `LOF` its file ready declared (7.2.6.35), so at most
-    /// [`iec104::asdu::Lof::MAX`] octets. `0` refuses every upload. Default
-    /// [`DEFAULT_MAX_UPLOADS`], 4.
+    /// [`iec104::asdu::Lof::MAX`] octets. Uploads left unfinished when the
+    /// logical link goes (104 cl.10.2) are dropped with it. `0` refuses every
+    /// upload. Default [`DEFAULT_MAX_UPLOADS`], 4.
     pub max_uploads: usize,
     points: BTreeMap<u32, PointConfig>,
     commands: BTreeMap<u32, Family>,
