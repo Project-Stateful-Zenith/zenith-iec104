@@ -403,11 +403,14 @@ pub struct ServerConfig {
     /// How many uploads the server takes at once. A file ready beyond it,
     /// at an address with no upload running, is answered with a deactivate
     /// file whose error code is `<1>`, requested memory space not available
-    /// (5-101 cl.7.2.6.30); the uploads running continue. Each holds at most
-    /// the `LOF` its file ready declared (7.2.6.35), so at most
-    /// [`iec104::asdu::Lof::MAX`] octets. Uploads left unfinished when the
-    /// logical link goes (104 cl.10.2) are dropped with it. `0` refuses every
-    /// upload. Default [`DEFAULT_MAX_UPLOADS`], 4.
+    /// (5-101 cl.7.2.6.30); the uploads running continue. Each keeps at most
+    /// the `LOF` its file ready declared (7.2.6.35) of content, so at most
+    /// [`iec104::asdu::Lof::MAX`] octets, plus what its buffers allocated
+    /// beyond that. An upload the controlling station stops sending keeps its
+    /// place until a new offer at its address replaces it or the logical link
+    /// goes (104 cl.10.2), which drops every upload left unfinished; there is
+    /// no timeout. `0` refuses every upload. Default
+    /// [`DEFAULT_MAX_UPLOADS`], 4.
     pub max_uploads: usize,
     points: BTreeMap<u32, PointConfig>,
     commands: BTreeMap<u32, Family>,
