@@ -48,7 +48,7 @@
 //! | `C_CS_NA_1` clock synchronisation (104 cl.7.6) | the station's time before the synchronisation, then [`Application::synchronise`] |
 //! | `C_TS_TA_1` test command (104 cl.7.10) | its confirmation |
 //! | file transfer (5-101 cl.7.4.11), with files declared by [`ServerConfig::file`] | a call directory with the declared files; select and call file with the file, through [`iec104::ft::provide::Provider`]; another address with the cause 47 mirror |
-//! | file transfer in the control direction (5-101 cl.7.4.11), with [`ServerConfig::accept_uploads`] | an offered file is called and acknowledged through [`iec104::ft::receive::Receiver`], then [`Application::received_file`] |
+//! | file transfer in the control direction (5-101 cl.7.4.11), with [`ServerConfig::accept_uploads`] | an offered file is called and acknowledged through [`iec104::ft::receive::Receiver`], then [`Application::received_file`]; one that goes past the `LOF` its file ready or section ready declared with a negative file acknowledgement, and an offer beyond [`ServerConfig::max_uploads`] with a deactivate file |
 //! | parameter loading, reset process, file transfer in a direction not served and any other type | the cause 44 mirror (5-101 cl.7.2.3) |
 //!
 //! Every answer is decided by the core's procedure for the request
@@ -183,6 +183,9 @@ pub const DEFAULT_EVENT_BUFFER: usize = 1000;
 /// The default size of the request buffer: 1000 entries.
 pub const DEFAULT_REQUEST_BUFFER: usize = 1000;
 
+/// The default of [`ServerConfig::max_uploads`]: 4 files at once.
+pub const DEFAULT_MAX_UPLOADS: usize = 4;
+
 /// The default clock synchronisation interval: 24 hours. 104 cl.7.6 leaves
 /// the interval to agreement between the parties and fixes none.
 pub const DEFAULT_SYNC_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
@@ -233,9 +236,11 @@ pub trait Application: Send + Sync + 'static {
 
     /// The controlling station uploaded the file `nof` at `ioa` holding
     /// `content` (5-101 cl.7.4.11 in the control direction), and the
-    /// section and file checksums added up (7.2.6.37). Called in the server's
-    /// task after the positive file acknowledgement is queued: it must not
-    /// block. Only with [`ServerConfig::accept_uploads`]. Default: nothing.
+    /// section and file checksums added up (7.2.6.37) and neither a section
+    /// nor the file went past the length declared for it (7.2.6.35). Called
+    /// in the server's task after the positive file acknowledgement is
+    /// queued: it must not block. Only with [`ServerConfig::accept_uploads`].
+    /// Default: nothing.
     fn received_file(&self, ioa: u32, nof: Nof, content: Vec<u8>) {
         let _ = (ioa, nof, content);
     }
@@ -395,6 +400,14 @@ pub struct ServerConfig {
     /// a file ready, at any address, is called and handed to
     /// [`Application::received_file`]. Default `false`: the cause 44 mirror.
     pub accept_uploads: bool,
+    /// How many uploads the server takes at once. A file ready beyond it,
+    /// at an address with no upload running, is answered with a deactivate
+    /// file whose error code is `<1>`, requested memory space not available
+    /// (5-101 cl.7.2.6.30); the uploads running continue. Each holds at most
+    /// the `LOF` its file ready declared (7.2.6.35), so at most
+    /// [`iec104::asdu::Lof::MAX`] octets. `0` refuses every upload. Default
+    /// [`DEFAULT_MAX_UPLOADS`], 4.
+    pub max_uploads: usize,
     points: BTreeMap<u32, PointConfig>,
     commands: BTreeMap<u32, Family>,
     files: BTreeMap<u32, ServedFile>,
@@ -436,6 +449,7 @@ impl ServerConfig {
             request_buffer: DEFAULT_REQUEST_BUFFER,
             trace: false,
             accept_uploads: false,
+            max_uploads: DEFAULT_MAX_UPLOADS,
             points: BTreeMap::new(),
             commands: BTreeMap::new(),
             files: BTreeMap::new(),
@@ -501,6 +515,7 @@ impl fmt::Debug for ServerConfig {
             .field("request_buffer", &self.request_buffer)
             .field("trace", &self.trace)
             .field("accept_uploads", &self.accept_uploads)
+            .field("max_uploads", &self.max_uploads)
             .field("points", &self.points)
             .field("commands", &self.commands)
             .finish_non_exhaustive()

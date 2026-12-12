@@ -1999,10 +1999,17 @@ async fn a_file_at_address_0_is_refused() {
 /// The controlling station's side of an upload: the providing side in the
 /// control direction (604 5.4.23.10).
 fn uploader(content: Vec<u8>) -> iec104::ft::provide::Provider {
+    uploader_at(40000, content)
+}
+
+/// [`uploader`] for the file at `ioa`.
+fn uploader_at(ioa: u32, content: Vec<u8>) -> iec104::ft::provide::Provider {
     use iec104::asdu::Nof;
-    use iec104::ft::{FileTransferProcedure, Selection};
-    let procedure = FileTransferProcedure::controlling(Selection::CONTROL, 1, 0);
-    iec104::ft::provide::Provider::new(procedure, 40000, Nof { value: 7 }, content).unwrap()
+    iec104::ft::provide::Provider::new(uploading(), ioa, Nof { value: 7 }, content).unwrap()
+}
+
+const fn uploading() -> iec104::ft::FileTransferProcedure {
+    iec104::ft::FileTransferProcedure::controlling(iec104::ft::Selection::CONTROL, 1, 0)
 }
 
 /// Offers `provider`'s file and answers the server until the transfer ends.
@@ -2012,10 +2019,19 @@ async fn upload(
     provider: &mut iec104::ft::provide::Provider,
     corrupt: bool,
 ) -> iec104::ft::receive::Progress<()> {
+    master.send(&provider.announce().unwrap());
+    answer(master, provider, corrupt).await
+}
+
+/// Answers the server for `provider` until the transfer ends.
+async fn answer(
+    master: &mut Master,
+    provider: &mut iec104::ft::provide::Provider,
+    corrupt: bool,
+) -> iec104::ft::receive::Progress<()> {
     use iec104::asdu::{Known, Lsq};
     use iec104::ft::receive::Progress;
     use iec104::ft::{Frame, decode_frame};
-    master.send(&provider.announce().unwrap());
     loop {
         let step = provider
             .on_asdu(&master.next().await, &Known::EVERYTHING)
@@ -2072,6 +2088,192 @@ async fn clause_7_4_11_an_upload_with_a_bad_checksum_is_rejected() {
         "{progress:?}"
     );
     assert!(side.received.try_recv().is_err());
+}
+
+/// 7.2.6.35 and 7.2.6.32: a controlling station that streams segments past
+/// the `LOF` its file ready declared gets a negative file acknowledgement at
+/// the first octet too many, and the last section it then sends with a `CHS`
+/// it computed itself delivers nothing; a well-formed upload afterwards
+/// still does.
+#[tokio::test(start_paused = true)]
+async fn clause_7_4_11_an_upload_past_its_lof_never_reaches_the_application() {
+    use iec104::asdu::{Afq, Frq, Lof, Los, Lsq, Nof, Nos, Scq, Segment, Srq};
+    use iec104::ft::{Frame, checksum, decode_frame};
+    let mut config = config();
+    config.accept_uploads = true;
+    let (_server, mut side, mut master) = started(config).await;
+    let (ioa, nof, nos) = (40001, Nof { value: 3 }, Nos { value: 1 });
+    let send = |master: &Master, frame: Frame| master.send(&uploading().build(&frame).unwrap());
+
+    send(
+        &master,
+        Frame::FileReady {
+            ioa,
+            nof,
+            lof: Lof { value: 16 },
+            frq: Frq::default(),
+        },
+    );
+    match decode_frame(&master.next().await).unwrap() {
+        Frame::Sc { scq, .. } => assert_eq!(scq.action, Scq::REQUEST_FILE),
+        other => panic!("{other:?}"),
+    }
+    send(
+        &master,
+        Frame::SectionReady {
+            ioa,
+            nof,
+            nos,
+            lof: Lof { value: 1000 },
+            srq: Srq::default(),
+        },
+    );
+    match decode_frame(&master.next().await).unwrap() {
+        Frame::Sc { scq, .. } => assert_eq!(scq.action, Scq::REQUEST_SECTION),
+        other => panic!("{other:?}"),
+    }
+    let streamed = [9u8; 200];
+    for chunk in streamed.chunks(100) {
+        send(
+            &master,
+            Frame::Segment {
+                ioa,
+                segment: Segment {
+                    nof,
+                    nos,
+                    los: Los { value: 100 },
+                    payload: chunk.to_vec(),
+                },
+            },
+        );
+    }
+    match decode_frame(&master.next().await).unwrap() {
+        Frame::Ack { afq, .. } => assert_eq!(afq.action, Afq::FILE_NEGATIVE),
+        other => panic!("{other:?}"),
+    }
+    for lsq in [
+        Lsq::SECTION_WITHOUT_DEACTIVATION,
+        Lsq::FILE_WITHOUT_DEACTIVATION,
+    ] {
+        send(
+            &master,
+            Frame::LastSection {
+                ioa,
+                nof,
+                nos,
+                lsq: Lsq { value: lsq },
+                chs: checksum(&streamed),
+            },
+        );
+    }
+
+    let mut provider = uploader(served_file());
+    assert_eq!(
+        upload(&mut master, &mut provider, false).await,
+        iec104::ft::receive::Progress::Complete(())
+    );
+    assert_eq!(
+        side.received.try_recv().unwrap(),
+        (40000, Nof { value: 7 }, served_file()),
+        "only the well-formed upload is delivered"
+    );
+    assert!(side.received.try_recv().is_err());
+}
+
+/// 7.2.6.30: with `max_uploads` transfers running, a further file ready is
+/// answered with a deactivate file whose error code is `<1>`, requested
+/// memory space not available; the running transfer completes, and once it
+/// has, a new offer is taken.
+#[tokio::test(start_paused = true)]
+async fn clause_7_4_11_an_upload_beyond_max_uploads_is_refused() {
+    use iec104::asdu::{Known, Nof, Scq};
+    use iec104::ft::receive::{Failure, Progress};
+    assert_eq!(
+        ServerConfig::new(1).max_uploads,
+        iec104_tokio::server::DEFAULT_MAX_UPLOADS
+    );
+    let mut config = config();
+    config.accept_uploads = true;
+    config.max_uploads = 1;
+    let (_server, mut side, mut master) = started(config).await;
+
+    let mut running = uploader_at(40000, served_file());
+    master.send(&running.announce().unwrap());
+    let call = master.next().await;
+    let step = running.on_asdu(&call, &Known::EVERYTHING).unwrap();
+    for out in &step.send {
+        master.send(out);
+    }
+
+    let mut refused = uploader_at(40001, vec![1, 2, 3]);
+    master.send(&refused.announce().unwrap());
+    let call_section = master.next().await;
+    let deactivate = master.next().await;
+    let step = refused.on_asdu(&deactivate, &Known::EVERYTHING).unwrap();
+    assert_eq!(
+        step.progress,
+        Progress::Failed(Failure::Deactivated {
+            scq: Scq {
+                action: Scq::DEACTIVATE_FILE,
+                error: 1
+            }
+        })
+    );
+
+    let step = running.on_asdu(&call_section, &Known::EVERYTHING).unwrap();
+    for out in &step.send {
+        master.send(out);
+    }
+    assert_eq!(
+        answer(&mut master, &mut running, false).await,
+        Progress::Complete(())
+    );
+    assert_eq!(
+        side.received.try_recv().unwrap(),
+        (40000, Nof { value: 7 }, served_file())
+    );
+
+    let mut later = uploader_at(40001, vec![1, 2, 3]);
+    assert_eq!(
+        upload(&mut master, &mut later, false).await,
+        Progress::Complete(())
+    );
+    assert_eq!(
+        side.received.try_recv().unwrap(),
+        (40001, Nof { value: 7 }, vec![1, 2, 3])
+    );
+}
+
+/// A new offer at the address of a running upload replaces it rather than
+/// taking another of the `max_uploads`.
+#[tokio::test(start_paused = true)]
+async fn an_offer_at_a_running_uploads_address_is_not_refused_at_the_limit() {
+    use iec104::asdu::{Known, Nof};
+    use iec104::ft::receive::Progress;
+    let mut config = config();
+    config.accept_uploads = true;
+    config.max_uploads = 1;
+    let (_server, mut side, mut master) = started(config).await;
+
+    let mut abandoned = uploader_at(40000, vec![5; 10]);
+    master.send(&abandoned.announce().unwrap());
+    let step = abandoned
+        .on_asdu(&master.next().await, &Known::EVERYTHING)
+        .unwrap();
+    for out in &step.send {
+        master.send(out);
+    }
+    master.next().await;
+
+    let mut again = uploader_at(40000, vec![6; 10]);
+    assert_eq!(
+        upload(&mut master, &mut again, false).await,
+        Progress::Complete(())
+    );
+    assert_eq!(
+        side.received.try_recv().unwrap(),
+        (40000, Nof { value: 7 }, vec![6; 10])
+    );
 }
 
 /// Without `accept_uploads` the control direction is not served, declared

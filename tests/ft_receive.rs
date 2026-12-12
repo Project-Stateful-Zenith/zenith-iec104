@@ -245,6 +245,140 @@ fn a_file_that_does_not_add_up_fails_with_a_negative_acknowledgement() {
     );
 }
 
+/// Opens a transfer of a file of `lof` octets and calls its section 1 of
+/// `section` octets.
+fn called(lof: u32, section: u32) -> Receiver {
+    let mut rx = receiver();
+    rx.start().unwrap();
+    rx.on_asdu(&file_ready(lof, false), &Known::EVERYTHING)
+        .unwrap();
+    rx.on_asdu(&section_ready(1, section, false), &Known::EVERYTHING)
+        .unwrap();
+    rx
+}
+
+/// 7.2.6.35: the file ready states the file's length, so a segment that
+/// takes the octets received past it ends the transfer with a negative file
+/// acknowledgement (7.2.6.32, `AFQ` `<2>`), as a file `CHS` that does not
+/// add up does, and drops what arrived. The last segment and the last
+/// section that follow, with sums the provider computed itself, complete
+/// nothing.
+#[test]
+fn a_segment_past_the_files_lof_fails_the_transfer() {
+    let mut rx = called(10, 200);
+    let step = rx
+        .on_asdu(&segment(1, &[1; 10]), &Known::EVERYTHING)
+        .unwrap();
+    assert_eq!(step.progress, Progress::Running, "10 of 10 octets");
+    let step = rx.on_asdu(&segment(1, &[1]), &Known::EVERYTHING).unwrap();
+    assert_eq!(afq_action(&sent(&step.send)), (Afq::FILE_NEGATIVE, 1));
+    assert_eq!(
+        step.progress,
+        Progress::Failed(Failure::FileTooLong {
+            lof: Lof { value: 10 },
+            received: 11
+        })
+    );
+    assert_eq!(rx.received(), 0, "the octets are dropped");
+
+    for late in [
+        last(1, Lsq::SECTION_WITHOUT_DEACTIVATION, checksum(&[1; 11])),
+        last(1, Lsq::FILE_WITHOUT_DEACTIVATION, checksum(&[1; 11])),
+    ] {
+        let step = rx.on_asdu(&late, &Known::EVERYTHING).unwrap();
+        assert!(step.send.is_empty(), "nothing after the end");
+        assert_eq!(step.progress, Progress::Running);
+    }
+}
+
+/// 7.2.6.35 across sections: the octets of the sections acknowledged count
+/// toward the file's `LOF` with those of the section in flight.
+#[test]
+fn sections_that_add_up_past_the_files_lof_fail_the_transfer() {
+    let mut rx = called(150, 100);
+    let one = [2u8; 100];
+    let ack = deliver_section(&mut rx, 1, &one, checksum(&one));
+    assert_eq!(afq_action(&ack), (Afq::SECTION_POSITIVE, 1));
+    let step = rx
+        .on_asdu(&section_ready(2, 100, false), &Known::EVERYTHING)
+        .unwrap();
+    assert_eq!(sc_action(&sent(&step.send)), (Scq::REQUEST_SECTION, 2));
+    rx.on_asdu(&segment(2, &[3; 50]), &Known::EVERYTHING)
+        .unwrap();
+    let step = rx
+        .on_asdu(&segment(2, &[3; 10]), &Known::EVERYTHING)
+        .unwrap();
+    assert_eq!(afq_action(&sent(&step.send)), (Afq::FILE_NEGATIVE, 2));
+    assert_eq!(
+        step.progress,
+        Progress::Failed(Failure::FileTooLong {
+            lof: Lof { value: 150 },
+            received: 160
+        })
+    );
+}
+
+/// 7.2.6.35 in the section ready: the section's length is declared too, and
+/// a segment past it ends the whole transfer, since asking for the section
+/// again (604 5.4.23.1) would bring the same octets.
+#[test]
+fn a_segment_past_the_sections_length_fails_the_transfer() {
+    let mut rx = called(300, 50);
+    rx.on_asdu(&segment(1, &[4; 50]), &Known::EVERYTHING)
+        .unwrap();
+    let step = rx.on_asdu(&segment(1, &[4]), &Known::EVERYTHING).unwrap();
+    assert_eq!(afq_action(&sent(&step.send)), (Afq::FILE_NEGATIVE, 1));
+    assert_eq!(
+        step.progress,
+        Progress::Failed(Failure::SectionTooLong {
+            nos: Nos { value: 1 },
+            lof: Lof { value: 50 },
+            received: 51
+        })
+    );
+    assert_eq!(rx.received(), 0, "the octets are dropped");
+}
+
+/// 7.2.6.35: a file of exactly its `LOF`, in sections of exactly their
+/// declared lengths and segments as long as one ASDU carries (236 octets),
+/// completes.
+#[test]
+fn a_file_of_exactly_its_lof_completes() {
+    let file: Vec<u8> = (0..708u16).map(|i| (i % 249) as u8).collect();
+    let (one, two) = file.split_at(472);
+    let mut rx = called(708, 472);
+    for chunk in one.chunks(236) {
+        let step = rx.on_asdu(&segment(1, chunk), &Known::EVERYTHING).unwrap();
+        assert_eq!(step.progress, Progress::Running);
+    }
+    let step = rx
+        .on_asdu(
+            &last(1, Lsq::SECTION_WITHOUT_DEACTIVATION, checksum(one)),
+            &Known::EVERYTHING,
+        )
+        .unwrap();
+    assert_eq!(afq_action(&sent(&step.send)), (Afq::SECTION_POSITIVE, 1));
+    rx.on_asdu(&section_ready(2, 236, false), &Known::EVERYTHING)
+        .unwrap();
+    rx.on_asdu(&segment(2, two), &Known::EVERYTHING).unwrap();
+    let step = rx
+        .on_asdu(
+            &last(2, Lsq::SECTION_WITHOUT_DEACTIVATION, checksum(two)),
+            &Known::EVERYTHING,
+        )
+        .unwrap();
+    assert_eq!(afq_action(&sent(&step.send)), (Afq::SECTION_POSITIVE, 2));
+    assert_eq!(rx.received(), 708);
+    let step = rx
+        .on_asdu(
+            &last(2, Lsq::FILE_WITHOUT_DEACTIVATION, checksum(&file)),
+            &Known::EVERYTHING,
+        )
+        .unwrap();
+    assert_eq!(afq_action(&sent(&step.send)), (Afq::FILE_POSITIVE, 2));
+    assert_eq!(step.progress, Progress::Complete(file));
+}
+
 #[test]
 fn a_negative_file_ready_or_a_section_not_ready_ends_the_transfer() {
     // FRQ BS1 (7.2.6.28): the file is not ready.
