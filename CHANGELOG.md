@@ -7,16 +7,18 @@ follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.38.0] - 2026-12-12
+
 ### Changed
 
 - `iec104::ft::receive::Failure` has two new variants, `FileTooLong` and
-  `SectionTooLong`. An exhaustive match on it needs new arms (#94).
+  `SectionTooLong`. An exhaustive match on it needs new arms (#95).
 - `iec104-tokio`: a server takes at most `ServerConfig::max_uploads` uploads
   at once, `DEFAULT_MAX_UPLOADS` (4) unless set. A file ready at another
   address beyond it is answered with a deactivate file whose error code is
   "requested memory space not available"; the uploads running continue, and
   a new offer at the address of a running upload still replaces it. Uploads
-  left unfinished when the logical link goes are dropped with it (#94).
+  left unfinished when the logical link goes are dropped with it (#95).
 
 ### Fixed
 
@@ -27,7 +29,7 @@ follow [Semantic Versioning](https://semver.org/).
   `ServerConfig::accept_uploads` a controlling station that never sent the
   last section, or sent one with a checksum it computed itself, made the
   server hold as much as it sent; such a file no longer reaches
-  `Application::received_file` (#94).
+  `Application::received_file` (#95).
 
 ## [0.37.0] - 2026-11-11
 
@@ -215,7 +217,8 @@ The first tagged release of the public repository.
 - `iec104-tokio` passes clippy 1.99 with the `log` and `tracing` features
   off.
 
-[Unreleased]: https://github.com/Project-Stateful-Zenith/zenith-iec104/compare/v0.37.0...HEAD
+[Unreleased]: https://github.com/Project-Stateful-Zenith/zenith-iec104/compare/v0.38.0...HEAD
+[0.38.0]: https://github.com/Project-Stateful-Zenith/zenith-iec104/compare/v0.37.0...v0.38.0
 [0.37.0]: https://github.com/Project-Stateful-Zenith/zenith-iec104/compare/v0.36.0...v0.37.0
 [0.36.0]: https://github.com/Project-Stateful-Zenith/zenith-iec104/compare/v0.35.0...v0.36.0
 [0.35.0]: https://github.com/Project-Stateful-Zenith/zenith-iec104/compare/v0.34.0...v0.35.0
