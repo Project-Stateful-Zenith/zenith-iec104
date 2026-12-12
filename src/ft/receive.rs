@@ -9,8 +9,11 @@
 //! last section and acknowledge file. It checks each section's and the file's
 //! `CHS` (7.2.6.37, index 58) and acknowledges negatively when one does not add
 //! up, which asks the provider for the section again (604 `5.4.23.1`, index
-//! 84). [`DirectoryCall`] collects the answer to a call directory until the
-//! entry whose `SOF` marks the last file of the directory (7.2.6.38).
+//! 84). It holds no more than the file ready and each section ready declared
+//! (`LOF`, 7.2.6.35): a segment past either ends the transfer with a negative
+//! file acknowledgement. [`DirectoryCall`] collects the answer to a call
+//! directory until the entry whose `SOF` marks the last file of the directory
+//! (7.2.6.38).
 //!
 //! Both are sans-IO like the rest of the crate: they take the received ASDUs
 //! and return the ASDUs to send. There is no clock: how long to wait for the
@@ -19,7 +22,7 @@
 use super::{
     DirectoryEntry, FileTransferProcedure, Frame, FtError, Reaction, SCQ_CALL_DIRECTORY, checksum,
 };
-use crate::asdu::{Afq, Cause, Chs, Frq, Known, Lsq, Nof, Nos, Scq, Srq};
+use crate::asdu::{Afq, Cause, Chs, Frq, Known, Lof, Lsq, Nof, Nos, Scq, Srq};
 
 /// Why a transfer ended before it completed, on either side.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -65,6 +68,26 @@ pub enum Failure {
     FileRejected {
         /// The acknowledgement it sent.
         afq: Afq,
+    },
+    /// Receiving side: the segments took the file past the `LOF` its file
+    /// ready declared (7.2.6.35); the negative file acknowledgement went out
+    /// and the octets were dropped.
+    FileTooLong {
+        /// The length the file ready declared.
+        lof: Lof,
+        /// The octets of the file with the segment that went past it.
+        received: usize,
+    },
+    /// Receiving side: the segments took a section past the `LOF` its
+    /// section ready declared (7.2.6.35); the negative file acknowledgement
+    /// went out and the octets were dropped.
+    SectionTooLong {
+        /// The section.
+        nos: Nos,
+        /// The length the section ready declared.
+        lof: Lof,
+        /// The octets of the section with the segment that went past it.
+        received: usize,
     },
 }
 
@@ -116,6 +139,7 @@ pub struct Receiver {
     nof: Nof,
     sent: Option<Frame>,
     length: Option<u32>,
+    section_length: Option<u32>,
     file: Vec<u8>,
     section: Vec<u8>,
     done: bool,
@@ -133,6 +157,7 @@ impl Receiver {
             nof,
             sent: None,
             length: None,
+            section_length: None,
             file: Vec::new(),
             section: Vec::new(),
             done: false,
@@ -216,18 +241,43 @@ impl Receiver {
                     Failure::SectionNotReady { nos, srq },
                 ))
             }
-            Frame::SectionReady { nos, .. } => {
+            Frame::SectionReady { nos, lof, .. } => {
                 self.section.clear();
+                self.section_length = Some(lof.value);
                 let call = self.request(Scq::REQUEST_SECTION, nos)?;
                 Ok(Step::running(vec![call]))
             }
-            Frame::Segment { segment, .. } => {
-                self.section.extend_from_slice(&segment.payload);
-                Ok(Step::running(Vec::new()))
-            }
+            Frame::Segment { segment, .. } => self.on_segment(segment.nos, &segment.payload),
             Frame::LastSection { nos, lsq, chs, .. } => self.on_last(nos, lsq, chs),
             _ => Ok(Step::running(Vec::new())),
         }
+    }
+
+    fn on_segment(&mut self, nos: Nos, payload: &[u8]) -> Result<Step<Vec<u8>>, FtError> {
+        let section = self.section.len().saturating_add(payload.len());
+        let file = self.file.len().saturating_add(section);
+        let section_lof = self.section_length.unwrap_or(0);
+        let file_lof = self.length.unwrap_or(0);
+        let failure = if exceeds(section, section_lof) {
+            Failure::SectionTooLong {
+                nos,
+                lof: Lof { value: section_lof },
+                received: section,
+            }
+        } else if exceeds(file, file_lof) {
+            Failure::FileTooLong {
+                lof: Lof { value: file_lof },
+                received: file,
+            }
+        } else {
+            self.section.extend_from_slice(payload);
+            return Ok(Step::running(Vec::new()));
+        };
+        self.done = true;
+        self.file = Vec::new();
+        self.section = Vec::new();
+        let send = vec![self.acknowledge(nos, Afq::FILE_NEGATIVE)?];
+        Ok(Step::failed(send, failure))
     }
 
     /// The last segment of a section (`LSQ` `<3>`/`<4>`) or the last section
@@ -291,6 +341,10 @@ impl Receiver {
         self.sent = Some(frame);
         Ok(asdu)
     }
+}
+
+fn exceeds(received: usize, declared: u32) -> bool {
+    usize::try_from(declared).is_ok_and(|declared| received > declared)
 }
 
 /// One file of a directory and the information object address it is at.

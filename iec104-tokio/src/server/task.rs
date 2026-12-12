@@ -103,8 +103,24 @@ struct Task<A> {
     /// The transfers under way, by the file's address.
     providers: BTreeMap<u32, Provider>,
     /// The files being uploaded, by address, with their names.
-    receivers: BTreeMap<u32, (iec104::asdu::Nof, Receiver)>,
+    receivers: Uploads,
 }
+
+struct Uploads {
+    max: usize,
+    running: BTreeMap<u32, (iec104::asdu::Nof, Receiver)>,
+}
+
+impl Uploads {
+    const fn new(max: usize) -> Self {
+        Self {
+            max,
+            running: BTreeMap::new(),
+        }
+    }
+}
+
+const SCQ_NO_MEMORY: u8 = 1;
 
 fn now() -> std::time::Instant {
     tokio::time::Instant::now().into_std()
@@ -206,7 +222,7 @@ pub(super) async fn run<A: Application>(
         files: config.files.clone(),
         ft: FileTransferProcedure::controlled(selection(&config), ca, 0).with_address_sizes(sizes),
         providers: BTreeMap::new(),
-        receivers: BTreeMap::new(),
+        receivers: Uploads::new(config.max_uploads),
     };
     if let Some(max) = config.max_command_delay {
         task.ct = task.ct.with_max_command_delay(max);
@@ -386,14 +402,16 @@ impl<A: Application> Task<A> {
     /// answers, confirmations, terminations and selects are owed to nobody,
     /// so the next one gets none of them and cannot execute a select it did
     /// not make (TS 60870-5-604 5.4.13.10 starts it with a fresh general
-    /// interrogation). The events stay for it. While another member is
-    /// connected the link lives on, and everything carries over (cl.10.6).
+    /// interrogation). Its unfinished uploads go with it. The events stay for
+    /// it. While another member is connected the link lives on, and
+    /// everything carries over (cl.10.6).
     fn link_gone(&mut self) {
         self.queue.drop_requested();
         self.gi.reset();
         self.ci.reset();
         // An execute still being operated keeps its object until it ends.
         self.ct.drop_selects();
+        self.receivers.running.clear();
         self.link = self.link.wrapping_add(1);
     }
 
@@ -572,15 +590,35 @@ impl<A: Application> Task<A> {
     /// controlling station offers a file with a file ready, the server calls
     /// it through [`Receiver`] and hands it to [`Application::received_file`]
     /// once the sections' and the file's checksums add up (7.2.6.37). A frame
-    /// for an address with no offer is dropped.
+    /// for an address with no offer is dropped. A new offer at an address
+    /// replaces a transfer left there; one at another address while
+    /// [`ServerConfig::max_uploads`] run is refused with a deactivate file
+    /// whose error code is requested memory space not available (7.2.6.30).
     fn on_upload(&mut self, asdu: &[u8], frame: &Frame, known: Known) {
         let ioa = frame.ioa();
         if let Frame::FileReady { nof, .. } = frame {
-            // A new offer at an address replaces a transfer left there.
+            if !self.receivers.running.contains_key(&ioa)
+                && self.receivers.running.len() >= self.receivers.max
+            {
+                let refusal = Frame::Sc {
+                    ioa,
+                    nof: *nof,
+                    nos: iec104::asdu::Nos { value: 0 },
+                    scq: iec104::asdu::Scq {
+                        action: iec104::asdu::Scq::DEACTIVATE_FILE,
+                        error: SCQ_NO_MEMORY,
+                    },
+                };
+                if let Ok(asdu) = self.ft.build(&refusal) {
+                    self.queue.frame(asdu);
+                }
+                return;
+            }
             self.receivers
+                .running
                 .insert(ioa, (*nof, Receiver::new(self.ft, ioa, *nof)));
         }
-        let Some((nof, receiver)) = self.receivers.get_mut(&ioa) else {
+        let Some((nof, receiver)) = self.receivers.running.get_mut(&ioa) else {
             return;
         };
         let nof = *nof;
@@ -593,11 +631,11 @@ impl<A: Application> Task<A> {
         match step.progress {
             Progress::Running => {}
             Progress::Complete(content) => {
-                self.receivers.remove(&ioa);
+                self.receivers.running.remove(&ioa);
                 self.app.received_file(ioa, nof, content);
             }
             Progress::Failed(_) => {
-                self.receivers.remove(&ioa);
+                self.receivers.running.remove(&ioa);
             }
         }
     }

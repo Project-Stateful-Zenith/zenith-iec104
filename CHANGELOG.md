@@ -7,6 +7,28 @@ follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- `iec104::ft::receive::Failure` has two new variants, `FileTooLong` and
+  `SectionTooLong`. An exhaustive match on it needs new arms (#94).
+- `iec104-tokio`: a server takes at most `ServerConfig::max_uploads` uploads
+  at once, `DEFAULT_MAX_UPLOADS` (4) unless set. A file ready at another
+  address beyond it is answered with a deactivate file whose error code is
+  "requested memory space not available"; the uploads running continue, and
+  a new offer at the address of a running upload still replaces it. Uploads
+  left unfinished when the logical link goes are dropped with it (#94).
+
+### Fixed
+
+- `Receiver` ends a transfer with a negative file acknowledgement and
+  `Failure::FileTooLong` or `Failure::SectionTooLong` as soon as the
+  segments go past the length the file ready or the section ready declared,
+  and drops the octets it held. It kept every segment it was sent, so with
+  `ServerConfig::accept_uploads` a controlling station that never sent the
+  last section, or sent one with a checksum it computed itself, made the
+  server hold as much as it sent; such a file no longer reaches
+  `Application::received_file` (#94).
+
 ## [0.37.0] - 2026-11-11
 
 ### Changed
