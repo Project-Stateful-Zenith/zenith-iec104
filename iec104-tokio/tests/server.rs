@@ -2254,7 +2254,7 @@ async fn uploads_left_when_the_link_goes_free_their_places() {
     config.accept_uploads = true;
     config.max_uploads = 1;
     let (server, mut side, mut master) = started(config).await;
-    let mut abandoned = uploader_at(40000, vec![5; 10]);
+    let abandoned = uploader_at(40000, vec![5; 10]);
     master.send(&abandoned.announce().unwrap());
     master.next().await;
     master.close().await;
