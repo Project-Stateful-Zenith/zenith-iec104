@@ -15,15 +15,15 @@ RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features --lock
 cargo test --workspace --all-features --locked
 ```
 
-CI pins clippy to Rust 1.99.0 (`.github/workflows/ci.yml`). The workspace
+CI pins clippy to Rust 1.101.0 (`.github/workflows/ci.yml`). The workspace
 denies `clippy::pedantic` and `clippy::nursery`, and nursery lints change
 from one release to the next, so a newer clippy can report errors that CI
-does not. Use `cargo +1.99.0 clippy …` to see exactly what CI sees. Moving
+does not. Use `cargo +1.101.0 clippy …` to see exactly what CI sees. Moving
 the pin to a newer release is its own pull request, which fixes whatever the
 new clippy finds.
 
-The crates build on Rust 1.88 (the MSRV), and CI runs the tests on 1.88 as
-well as on stable.
+The crates build on Rust 1.101 (the MSRV), and CI runs the tests on 1.101
+as well as on stable.
 
 ## The lint policy
 

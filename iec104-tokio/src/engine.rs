@@ -806,7 +806,7 @@ async fn read(
             Ok(0) => break "peer closed the connection".to_string(),
             Ok(n) => {
                 // `read` never reports more than the buffer holds.
-                let data = buf.get(..n).map(<[u8]>::to_vec).unwrap_or_default();
+                let data = buf.get(..n).map_or_default(<[u8]>::to_vec);
                 let bytes = Io::Bytes {
                     conn,
                     generation,

@@ -871,7 +871,7 @@ fn every_time_tag_is_marked_invalid_before_the_first_synchronisation() {
     let validity = TimeValidity::new(AGREED);
     assert_eq!(validity.last_synchronised(), None);
     assert!(!validity.time_valid(boot));
-    assert!(!validity.time_valid(boot + Duration::from_secs(10 * 3600)));
+    assert!(!validity.time_valid(boot + Duration::from_hours(10)));
 
     let marked = validity.mark(worked(), boot);
     assert_eq!(

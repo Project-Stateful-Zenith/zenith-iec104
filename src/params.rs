@@ -42,7 +42,7 @@ pub const W_MAX: u16 = K_MAX;
 pub const T_MAX: Duration = Duration::from_secs(255);
 
 /// Upper bound of the recommended range for t3 (clause 9, 1 s … 48 h).
-pub const T3_RECOMMENDED_MAX: Duration = Duration::from_secs(48 * 60 * 60);
+pub const T3_RECOMMENDED_MAX: Duration = Duration::from_hours(48);
 
 /// Link parameters of one connection, with the standard's defaults.
 ///

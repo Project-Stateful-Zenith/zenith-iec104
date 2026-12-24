@@ -188,7 +188,7 @@ pub const DEFAULT_MAX_UPLOADS: usize = 4;
 
 /// The default clock synchronisation interval: 24 hours. 104 cl.7.6 leaves
 /// the interval to agreement between the parties and fixes none.
-pub const DEFAULT_SYNC_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
+pub const DEFAULT_SYNC_INTERVAL: Duration = Duration::from_hours(24);
 
 /// What the application decides and does for a [`Server`].
 ///

@@ -381,6 +381,7 @@ pub const CAUSE_ACTIVATION_TERM: Cause = Cause::ActivationTermination;
 /// is mirrored back with `P/N = 1` and cause 46 instead of being executed or
 /// confirmed, and records no state.
 #[deprecated(
+    since = "0.32.1",
     note = "the broadcast address depends on the common-address width: use AddressSizes::broadcast_common_address"
 )]
 pub const BROADCAST_CA: u16 = 0xFFFF;
