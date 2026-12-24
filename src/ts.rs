@@ -236,6 +236,7 @@ pub const CAUSE_ACTIVATION_CON: Cause = Cause::ActivationCon;
 /// common address. The clause permits broadcast only for `<100>`, `<101>`,
 /// `<103>` and `<105>`; neither test command is on the list.
 #[deprecated(
+    since = "0.32.1",
     note = "the broadcast address depends on the common-address width: use AddressSizes::broadcast_common_address"
 )]
 pub const BROADCAST_CA: u16 = 0xFFFF;

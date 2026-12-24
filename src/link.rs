@@ -592,7 +592,7 @@ impl Session {
 
     /// How many ASDUs are waiting for the connection to be allowed to carry them.
     #[must_use]
-    pub fn pending_user_data(&self) -> usize {
+    pub const fn pending_user_data(&self) -> usize {
         self.pending.len()
     }
 

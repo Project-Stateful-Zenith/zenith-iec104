@@ -7,6 +7,11 @@ follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- The minimum Rust version is now 1.101 (was 1.88), for all three crates.
+  CI runs clippy on 1.101.0 and the tests on 1.101 and stable.
+
 ## [0.38.0] - 2026-12-12
 
 ### Changed

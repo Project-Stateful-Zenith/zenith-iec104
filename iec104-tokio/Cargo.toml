@@ -2,7 +2,7 @@
 name = "iec104-tokio"
 version = "0.38.0"
 edition = "2024"
-rust-version = "1.88"
+rust-version = "1.101"
 description = "Tokio transport for the iec104 crate: async master and outstation drivers, and a client and a server that run the procedures"
 license = "Apache-2.0"
 repository = "https://github.com/Project-Stateful-Zenith/zenith-iec104"

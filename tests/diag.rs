@@ -288,7 +288,7 @@ fn clause_9_the_timeouts_are_the_tables_own_line() {
     );
     let custom = LinkParams {
         t0: std::time::Duration::from_secs(5),
-        t3: std::time::Duration::from_secs(48 * 60 * 60),
+        t3: std::time::Duration::from_hours(48),
         ..LinkParams::default()
     };
     assert_eq!(

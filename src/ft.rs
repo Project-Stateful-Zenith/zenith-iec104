@@ -218,6 +218,7 @@ use crate::asdu::{
 /// is permitted for is `C_IC_NA_1`, `C_CI_NA_1`, `C_CS_NA_1` and `C_RP_NA_1`
 /// alone: **none** of `<120>`–`<127>` is on it.
 #[deprecated(
+    since = "0.32.1",
     note = "the broadcast address depends on the common-address width: use AddressSizes::broadcast_common_address"
 )]
 pub const BROADCAST_CA: u16 = 0xFFFF;

@@ -254,6 +254,7 @@ pub const CAUSE_SPONTANEOUS: Cause = Cause::Spontaneous;
 /// (`C_RP`); a parameter addressed to it is mirrored back with `P/N = 1` and
 /// cause 46 instead of being loaded or activated.
 #[deprecated(
+    since = "0.32.1",
     note = "the broadcast address depends on the common-address width: use AddressSizes::broadcast_common_address"
 )]
 pub const BROADCAST_CA: u16 = 0xFFFF;

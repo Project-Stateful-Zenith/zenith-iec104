@@ -299,7 +299,7 @@ fn procedure_deadline(sent: Instant, confirmed: bool, timeouts: super::Timeouts)
 
 /// About 30 years: what a timeout too long to add to an instant waits for
 /// instead, as good as never (tokio's own far future).
-const FAR_FUTURE: std::time::Duration = std::time::Duration::from_secs(946_080_000);
+const FAR_FUTURE: std::time::Duration = std::time::Duration::from_hours(30 * 365 * 24);
 
 /// `from + after`, or [`FAR_FUTURE`] after `from` for an `after` too long to
 /// add.

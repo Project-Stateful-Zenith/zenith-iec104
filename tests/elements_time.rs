@@ -394,7 +394,7 @@ fn unix_out_of_range_is_an_error() {
         Err(TimeRangeError::BeforeYear2000)
     );
     assert_eq!(
-        Cp56Time2a::from_unix(Duration::from_secs(4_102_444_800)),
+        Cp56Time2a::from_unix(Duration::new(4_102_444_800, 0)),
         Err(TimeRangeError::AfterYear2099)
     );
     assert_eq!(

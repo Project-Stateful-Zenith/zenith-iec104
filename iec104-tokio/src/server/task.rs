@@ -128,7 +128,7 @@ fn now() -> std::time::Instant {
 
 /// 104 cl.9.6's two file-transfer boxes: the monitor direction with declared
 /// files, the control direction with uploads accepted.
-fn selection(config: &ServerConfig) -> Selection {
+const fn selection(config: &ServerConfig) -> Selection {
     Selection {
         monitor: !config.files.is_empty(),
         control: config.accept_uploads,
@@ -911,8 +911,7 @@ impl<A: Application> Task<A> {
                 };
                 self.rd
                     .on_request(&request, &known, &source)
-                    .map(|outcome| outcome.send)
-                    .unwrap_or_default()
+                    .map_or_default(|outcome| outcome.send)
             }
         }
     }

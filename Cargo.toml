@@ -2,7 +2,7 @@
 name = "iec104"
 version = "0.38.0"
 edition = "2024"
-rust-version = "1.88"
+rust-version = "1.101"
 description = "Clean-room IEC 60870-5-104 (IEC 104) protocol library"
 license = "Apache-2.0"
 repository = "https://github.com/Project-Stateful-Zenith/zenith-iec104"

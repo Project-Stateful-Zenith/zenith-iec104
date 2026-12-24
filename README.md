@@ -105,7 +105,7 @@ cargo build --workspace
 cargo test --workspace --all-features
 ```
 
-Rust 1.88 or newer. The tests run against values taken from the standards
+Rust 1.101 or newer. The tests run against values taken from the standards
 and in-process peers; no hardware is needed. Interop suites against
 [lib60870-C](https://github.com/mz-automation/lib60870) and
 [c104](https://github.com/Fraunhofer-FIT-DIEN/iec104-python) are ignored by
